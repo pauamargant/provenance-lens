@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provenance Lens — local AI-text checker</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#f7f7f5; --panel:#ffffff; --ink:#1c2226; --muted:#5b666d; --line:#dde2e4;
+  --accent:#2563eb; --accent-ink:#fff;
+  --ai:220,60,50; --edited:217,164,32; --human:46,140,80; --uncertain:120,128,135;
+  --radius:14px; --focus:#2563eb;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#121517; --panel:#1a1f23; --ink:#e8edef; --muted:#9aa7ad; --line:#2c3439;
+    --accent:#4d84f5; --focus:#7aa5ff; --human:74,190,115; --ai:240,110,100; --edited:232,184,75; --uncertain:160,170,177; }
+}
+:root[data-theme="dark"]{ --bg:#121517; --panel:#1a1f23; --ink:#e8edef; --muted:#9aa7ad; --line:#2c3439; --accent:#4d84f5; --focus:#7aa5ff; --human:74,190,115; --ai:240,110,100; --edited:232,184,75; --uncertain:160,170,177; }
+:root[data-theme="light"]{ --bg:#f7f7f5; --panel:#ffffff; --ink:#1c2226; --muted:#5b666d; --line:#dde2e4; --accent:#2563eb; --focus:#2563eb; --human:46,140,80; --ai:220,60,50; --edited:200,145,20; --uncertain:120,128,135; }
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  font-size:17px;line-height:1.55}
+header{max-width:1280px;margin:0 auto;padding:22px 20px 6px;display:flex;align-items:flex-start;gap:16px;justify-content:space-between}
+h1{font-size:24px;margin:0;font-weight:650;letter-spacing:-.01em}
+.tagline{color:var(--muted);font-size:14px;margin-top:2px}
+.badge{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap}
+main{max-width:1280px;margin:0 auto;padding:12px 20px 40px}
+.note{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);
+  border-radius:10px;padding:10px 14px;font-size:14px;color:var(--muted);margin:10px 0 18px}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(340px,.85fr);gap:20px;align-items:start}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+.card h2{font-size:16px;margin:0 0 10px}
+textarea{width:100%;min-height:340px;resize:vertical;font:inherit;font-size:16px;line-height:1.6;
+  color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px}
+textarea:focus-visible,button:focus-visible,[tabindex]:focus-visible,a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+button{font:inherit;font-size:15px;border-radius:9px;border:1px solid var(--line);background:var(--panel);
+  color:var(--ink);padding:8px 16px;cursor:pointer}
+button:hover{border-color:var(--muted)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button.primary kbd{color:#1c2226;background:#fff;border-color:#fff}
+button:disabled{opacity:.5;cursor:not-allowed}
+button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.wc{color:var(--muted);font-size:14px;margin-left:auto}
+kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:12px;font-family:inherit}
+label.filebtn{font-size:15px;border-radius:9px;border:1px dashed var(--muted);padding:8px 16px;cursor:pointer}
+#dropHint{font-size:13px;color:var(--muted)}
+body.dragover .card.inputcard{outline:3px dashed var(--accent);outline-offset:-6px}
+.msg{border-radius:10px;padding:12px 14px;margin:12px 0;font-size:15px}
+.msg.error{background:rgba(var(--ai),.12);border:1px solid rgba(var(--ai),.5)}
+.msg.warn{background:rgba(var(--edited),.16);border:1px solid rgba(var(--edited),.55)}
+.msg.info{background:rgba(var(--accent),.10);border:1px solid rgba(37,99,235,.4)}
+.verdict{font-size:30px;font-weight:700;margin:2px 0}
+.verdict small{font-size:14px;font-weight:400;color:var(--muted)}
+.catname{font-weight:700}
+.bar-row{display:grid;grid-template-columns:110px 1fr 52px;gap:10px;align-items:center;font-size:14px;margin:5px 0}
+.bar-track{height:10px;background:var(--bg);border:1px solid var(--line);border-radius:99px;overflow:hidden}
+.bar-fill{height:100%}
+.sharebar{display:flex;height:18px;border-radius:8px;overflow:hidden;border:1px solid var(--line);margin:8px 0 4px}
+.sharebar>div{height:100%}
+.share-label{font-size:13px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13.5px;margin:12px 0}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:18px;height:12px;border-radius:3px;display:inline-block}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 8px}
+.filters button{padding:5px 12px;font-size:14px}
+#docView{font-size:16.5px;line-height:1.75;white-space:pre-wrap;word-break:break-word;
+  border-top:1px solid var(--line);padding-top:14px;margin-top:10px;max-height:62vh;overflow:auto}
+#docView .heading{display:block;font-weight:700;font-size:18px;margin:14px 0 4px;line-height:1.4}
+.sent{border-radius:4px;padding:1px 2px;cursor:pointer;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.sent:hover,.sent:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.sent.pinned{outline:2.5px solid var(--ink);outline-offset:1px}
+.sent.dim{opacity:.3}
+.cat-ai{background:rgba(var(--ai),var(--a,.25));text-decoration:underline solid rgba(var(--ai),.9) 2px;text-underline-offset:3px}
+.cat-ai_edited{background:rgba(var(--edited),var(--a,.25));text-decoration:underline dashed rgba(var(--edited),.95) 2px;text-underline-offset:3px}
+.cat-human{background:rgba(var(--human),var(--a,.20))}
+.cat-uncertain{background:rgba(var(--uncertain),var(--a,.22));text-decoration:underline dotted rgba(var(--uncertain),1) 2px;text-underline-offset:3px}
+#tooltip{position:fixed;z-index:50;background:var(--ink);color:var(--bg);border-radius:9px;padding:9px 12px;
+  font-size:13px;line-height:1.45;max-width:300px;pointer-events:none;display:none;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+#tooltip b{display:block;margin-bottom:2px}
+.pinned-panel{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:12px;background:var(--bg)}
+.pinned-panel h3{margin:0 0 6px;font-size:14px}
+.muted{color:var(--muted);font-size:14px}
+.stale{opacity:.45;pointer-events:none}
+.spin{display:inline-block;width:16px;height:16px;border:2.5px solid var(--line);border-top-color:var(--accent);
+  border-radius:50%;animation:sp 0.9s linear infinite;vertical-align:-3px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.sections{margin:14px 0}
+.sections button{display:flex;width:100%;justify-content:space-between;gap:10px;text-align:left;margin:4px 0}
+.empty{border:1.5px dashed var(--line);border-radius:var(--radius);padding:34px 20px;text-align:center;color:var(--muted)}
+.exportrow{margin-top:14px}
+footer{color:var(--muted);font-size:13px;max-width:1280px;margin:0 auto;padding:0 20px 28px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Provenance Lens</h1>
+    <div class="tagline">Local AI-text checker &mdash; sentence-by-sentence results, entirely on this Mac.</div>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <span class="badge" id="statusBadge">Starting&hellip;</span>
+    <button id="themeBtn" type="button" aria-label="Toggle light or dark mode">Theme</button>
+  </div>
+</header>
+<main>
+  <div class="note" role="note">Detectors make mistakes, especially on formal academic writing. Single-sentence results are less certain than the overall result. This is not proof of who wrote a text.</div>
+
+  <div id="banner" aria-live="polite"></div>
+
+  <div class="grid">
+    <section class="card inputcard" aria-label="Text input">
+      <h2>Text to check</h2>
+      <label for="text"></label>
+      <textarea id="text" placeholder="Paste text here, or drop a .txt, .md, .tex, .pdf or .docx file anywhere on this page."></textarea>
+      <div class="row">
+        <button id="checkBtn" class="primary" type="button" disabled>Check <kbd>Cmd</kbd>+<kbd>Enter</kbd></button>
+        <button id="clearBtn" type="button">Clear</button>
+        <label class="filebtn" for="file">Choose file&hellip;</label>
+        <input id="file" type="file" accept=".txt,.md,.tex,.pdf,.docx" hidden>
+        <span class="wc" id="wordCount">0 words</span>
+      </div>
+      <div id="dropHint">Loaded document text appears above so you can edit it before checking. Documents under 50 words cannot be judged reliably.</div>
+      <div id="inputMsg"></div>
+    </section>
+
+    <section aria-label="Results">
+      <div class="card" id="resultsCard">
+        <div id="results"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<footer>Everything runs locally on 127.0.0.1. Submitted text is not stored or sent anywhere; it is only written to a file if you export a report.</footer>
+
+<div id="tooltip" role="tooltip"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const textEl = $("text"), checkBtn = $("checkBtn"), clearBtn = $("clearBtn");
+const wordCountEl = $("wordCount"), banner = $("banner"), inputMsg = $("inputMsg");
+const resultsEl = $("results"), statusBadge = $("statusBadge"), tooltip = $("tooltip");
+let ready = false, busy = false, lastResult = null, resultStale = false;
+let filter = "all", pinnedIndex = null, currentFlagged = -1, elapsedTimer = null, checkStarted = 0;
+
+const CAT = {ai:"AI", ai_edited:"AI-edited", human:"Human", uncertain:"Uncertain"};
+const RGB = {ai:"var(--ai)", ai_edited:"var(--edited)", human:"var(--human)", uncertain:"var(--uncertain)"};
+const pct = v => (v*100).toFixed(0) + "%";
+const pct1 = v => (v*100).toFixed(1) + "%";
+
+function bannerMsg(html, cls){ banner.innerHTML = ""; if(!html) return;
+  const d=document.createElement("div"); d.className="msg "+(cls||"info"); d.innerHTML=html; banner.appendChild(d); }
+function inputError(msg){ inputMsg.innerHTML=""; if(!msg) return;
+  const d=document.createElement("div"); d.className="msg error"; d.textContent=msg; inputMsg.appendChild(d); }
+
+function wordsOf(t){ const m=t.trim().match(/\S+/g); return m?m.length:0; }
+function updateWordCount(){
+  const w = wordsOf(textEl.value);
+  wordCountEl.textContent = w + (w===1?" word":" words") + (w>0 && w<50 ? " — too short to judge" : "");
+  if (lastResult && !resultStale && document.activeElement!==checkBtn) { /* editing detected below */ }
+}
+textEl.addEventListener("input", () => {
+  updateWordCount();
+  if (lastResult && !resultStale) {
+    resultStale = true;
+    $("resultsCard").classList.add("stale");
+    bannerMsg("<strong>Results are out of date.</strong> The text has changed since the last check — press Check to rescore the whole document.", "warn");
+  }
+});
+
+/* ---------- theme ---------- */
+$("themeBtn").addEventListener("click", () => {
+  const cur = document.documentElement.getAttribute("data-theme");
+  const prefersDark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const next = (cur ? (cur==="dark" ? "light" : "dark") : (prefersDark ? "light" : "dark"));
+  document.documentElement.setAttribute("data-theme", next);
+});
+
+/* ---------- status / loading ---------- */
+async function pollStatus(){
+  try{
+    const r = await fetch("/api/status"); const s = await r.json();
+    if (s.error){ statusBadge.textContent="Detector failed"; bannerMsg("<strong>The detector failed to start.</strong> "+escapeHtml(s.error)+" Restart this app; if it persists, check that the model files are present.", "error"); return; }
+    if (s.ready){ if(!ready){ ready=true; statusBadge.textContent="Ready (local)"; checkBtn.disabled=false;
+        if(!lastResult) showEmpty(); bannerMsg("", ""); } return; }
+    statusBadge.textContent="Loading model…"; checkBtn.disabled=true;
+    if(!lastResult) resultsEl.innerHTML = '<div class="empty"><span class="spin"></span>Loading the detector model (a few seconds on first use)…</div>';
+  }catch(e){ statusBadge.textContent="Reconnecting…"; }
+}
+function escapeHtml(s){ const d=document.createElement("div"); d.textContent=s; return d.innerHTML; }
+
+function showEmpty(){
+  const d=document.createElement("div"); d.className="empty";
+  d.textContent="No results yet. Paste or load text, then press Check (Cmd+Enter). Results appear here with every sentence highlighted.";
+  resultsEl.innerHTML=""; resultsEl.appendChild(d);
+}
+
+/* ---------- file loading ---------- */
+async function loadFile(file){
+  inputError("");
+  if(!file) return;
+  const ext = (file.name.toLowerCase().split(".").pop()||"");
+  if(!["txt","md","tex","pdf","docx"].includes(ext)){
+    inputError("Unsupported file type “."+ext+"”. Supported: .txt, .md, .tex, .pdf, .docx."); return;
+  }
+  inputMsg.innerHTML = '<div class="msg info"><span class="spin"></span>Reading '+escapeHtml(file.name)+'…</div>';
+  const fd = new FormData(); fd.append("file", file);
+  try{
+    const r = await fetch("/api/extract", {method:"POST", body:fd});
+    const data = await r.json();
+    if(!r.ok){ inputError(data.detail || "Could not read that file."); return; }
+    textEl.value = data.text;
+    lastResult = null; resultStale=false; pinnedIndex=null;
+    $("resultsCard").classList.remove("stale");
+    updateWordCount(); showEmpty();
+    inputMsg.innerHTML=""; bannerMsg("<strong>"+escapeHtml(file.name)+"</strong> loaded ("+data.words+" words). Review or edit the extracted text, then press Check.", "info");
+    textEl.focus();
+  }catch(e){ inputError("Could not reach the local server. Please try again."); }
+}
+$("file").addEventListener("change", e => loadFile(e.target.files[0]));
+document.addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("dragover"); });
+document.addEventListener("dragleave", e => { if(e.relatedTarget===null) document.body.classList.remove("dragover"); });
+document.addEventListener("drop", e => { e.preventDefault(); document.body.classList.remove("dragover");
+  if(e.dataTransfer && e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]); });
+
+/* ---------- checking ---------- */
+function setBusy(b, label){
+  busy=b; checkBtn.disabled = b || !ready;
+  if(b){
+    checkStarted = Date.now();
+    clearInterval(elapsedTimer);
+    elapsedTimer = setInterval(()=>{ const s=((Date.now()-checkStarted)/1000).toFixed(0);
+      const el=$("elapsed"); if(el) el.textContent="Working… "+s+"s elapsed (long documents take longer)"; }, 250);
+  } else clearInterval(elapsedTimer);
+}
+async function doCheck(){
+  if(busy || !ready) return;
+  const text = textEl.value;
+  if(!text.trim()){ inputError("Enter or paste some text first."); textEl.focus(); return; }
+  if(wordsOf(text) < 50){ inputError(""); showTooShort(wordsOf(text)); return; }
+  inputError(""); bannerMsg("", "");
+  setBusy(true);
+  resultsEl.innerHTML = '<div class="empty"><span class="spin"></span>Analysing… <span id="elapsed">Working… 0s elapsed</span></div>';
+  const t0 = Date.now();
+  try{
+    const r = await fetch("/api/analyze", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text})});
+    const data = await r.json();
+    if(!r.ok){ if(r.status===503){ pollStatus(); } throw new Error(data.detail || "Analysis failed."); }
+    if(data.status==="too_short"){ showTooShort(data.words); return; }
+    data.elapsed_s = ((Date.now()-t0)/1000);
+    lastResult = data; resultStale=false; filter="all"; pinnedIndex=null; currentFlagged=-1;
+    $("resultsCard").classList.remove("stale");
+    renderResult(data);
+  }catch(e){
+    resultsEl.innerHTML=""; const d=document.createElement("div"); d.className="msg error";
+    d.textContent = e.message || "Analysis failed."; resultsEl.appendChild(d);
+  }finally{ setBusy(false); }
+}
+checkBtn.addEventListener("click", doCheck);
+clearBtn.addEventListener("click", () => {
+  textEl.value=""; lastResult=null; resultStale=false; pinnedIndex=null; currentFlagged=-1;
+  $("resultsCard").classList.remove("stale"); inputError(""); bannerMsg("", "");
+  updateWordCount(); showEmpty(); textEl.focus();
+});
+document.addEventListener("keydown", e => {
+  if((e.metaKey||e.ctrlKey) && e.key==="Enter"){ e.preventDefault(); doCheck(); }
+  const typing = ["TEXTAREA","INPUT"].includes(document.activeElement.tagName);
+  if(e.altKey && (e.key==="ArrowDown"||e.key==="n")){ e.preventDefault(); navFlagged(1); }
+  else if(e.altKey && (e.key==="ArrowUp"||e.key==="p")){ e.preventDefault(); navFlagged(-1); }
+  else if(!typing && e.key==="n"){ navFlagged(1); }
+  else if(!typing && e.key==="p"){ navFlagged(-1); }
+});
+
+function showTooShort(w){
+  lastResult=null;
+  resultsEl.innerHTML="";
+  const d=document.createElement("div"); d.className="msg warn";
+  const strong=document.createElement("strong"); strong.textContent="Too short to judge. ";
+  d.appendChild(strong);
+  d.appendChild(document.createTextNode("This text has "+w+" words; the detector is unreliable below about 50 words, so no verdict is shown. Add more text and check again."));
+  resultsEl.appendChild(d);
+}
+
+/* ---------- rendering results (text always via textContent) ---------- */
+function strengthFor(cat, p){
+  if(cat==="ai") return Math.min(.55, .12 + p[1]*.45);
+  if(cat==="ai_edited") return Math.min(.55, .12 + p[2]*.45);
+  if(cat==="human") return Math.min(.45, .08 + p[0]*.35);
+  return Math.min(.5, .12 + (1-p[0])*.4); // uncertain deepens as p_human falls
+}
+function probBars(p){
+  const rows = [["Human",p[0]],["AI",p[1]],["AI-edited",p[2]]];
+  const wrap=document.createElement("div");
+  rows.forEach(([name,v])=>{
+    const row=document.createElement("div"); row.className="bar-row";
+    const a=document.createElement("span"); a.textContent=name;
+    const track=document.createElement("div"); track.className="bar-track";
+    const fill=document.createElement("div"); fill.className="bar-fill";
+    fill.style.width=(v*100).toFixed(1)+"%";
+    fill.style.background = name==="Human"?"rgb(var(--human))":name==="AI"?"rgb(var(--ai))":"rgb(var(--edited))";
+    track.appendChild(fill);
+    const b=document.createElement("span"); b.textContent=pct1(v);
+    row.append(a,track,b); wrap.appendChild(row);
+  });
+  return wrap;
+}
+function renderResult(data){
+  resultsEl.innerHTML="";
+  bannerMsg("", "");
+  const overallCat = data.overall_category;
+
+  const verdictWrap=document.createElement("div");
+  const v=document.createElement("div"); v.className="verdict"; v.setAttribute("aria-live","polite");
+  const catSpan=document.createElement("span"); catSpan.className="catname"; catSpan.textContent=CAT[overallCat]||data.verdict;
+  v.appendChild(catSpan);
+  const small=document.createElement("small"); small.textContent="  overall verdict · "+data.words+" words · checked in "+data.elapsed_s.toFixed(1)+"s";
+  v.appendChild(small); verdictWrap.appendChild(v);
+  verdictWrap.appendChild(probBars([data.probs.human, data.probs.ai, data.probs.ai_edited]));
+
+  if(data.mismatch){
+    const m=document.createElement("div"); m.className="msg warn"; m.textContent=data.mismatch;
+    verdictWrap.appendChild(m);
+  }
+
+  // share of text bar
+  const shareWrap=document.createElement("div");
+  const sl=document.createElement("div"); sl.className="share-label";
+  sl.textContent="Share of text by sentence category (words in sentences of each category — this is not a probability that the text was written by AI):";
+  shareWrap.appendChild(sl);
+  const bar=document.createElement("div"); bar.className="sharebar";
+  ["ai","ai_edited","uncertain","human"].forEach(c=>{
+    const f=data.share[c].fraction; if(f<=0) return;
+    const seg=document.createElement("div"); seg.style.width=(f*100)+"%";
+    seg.style.background="rgb("+RGB[c]+")"; seg.title=CAT[c]+": "+pct1(f); bar.appendChild(seg);
+  });
+  shareWrap.appendChild(bar);
+  const parts=["ai","ai_edited","human","uncertain"].map(c=>CAT[c]+" "+pct1(data.share[c].fraction)+" ("+data.share[c].words+" words)");
+  const st=document.createElement("div"); st.className="share-label"; st.textContent=parts.join(" · ");
+  shareWrap.appendChild(st);
+  verdictWrap.appendChild(shareWrap);
+
+  // legend (secondary cue explained in words + underline styles)
+  const legend=document.createElement("div"); legend.className="legend";
+  [["ai","AI — solid underline"],["ai_edited","AI-edited — dashed underline"],["uncertain","Uncertain — dotted underline"],["human","Human — no underline"]].forEach(([c,label])=>{
+    const s=document.createElement("span");
+    const sw=document.createElement("span"); sw.className="sw"; sw.style.background="rgb("+RGB[c]+")";
+    sw.style.borderBottom = c==="ai"?"2px solid rgb(var(--ai))":c==="ai_edited"?"2px dashed rgb(var(--edited))":c==="uncertain"?"2px dotted rgb(var(--uncertain))":"none";
+    s.appendChild(sw); s.appendChild(document.createTextNode(label)); legend.appendChild(s);
+  });
+  const hint=document.createElement("div"); hint.className="muted";
+  hint.textContent="Darker shading = higher probability for that category. Hover or tab to a sentence for its scores; click to pin them. “Uncertain” means the model labelled it human but below 50% human probability (the human label is cautious — a sentence is only flagged as AI when its human probability is about 13% or lower).";
+  verdictWrap.append(hint, legend);
+
+  // filters + flagged navigation
+  const filters=document.createElement("div"); filters.className="filters"; filters.setAttribute("role","group"); filters.setAttribute("aria-label","Filter highlights");
+  [["all","All"],["ai","AI"],["ai_edited","AI-edited"],["uncertain","Uncertain"],["human","Human"]].forEach(([value,label])=>{
+    const b=document.createElement("button"); b.type="button"; b.textContent=label;
+    b.setAttribute("aria-pressed", filter===value ? "true":"false");
+    b.addEventListener("click",()=>{ filter=value; applyFilter(); });
+    b.dataset.filter=value; filters.appendChild(b);
+  });
+  const prev=document.createElement("button"); prev.type="button"; prev.textContent="↑ Previous flagged";
+  prev.title="Alt+↑ (or P)"; prev.addEventListener("click",()=>navFlagged(-1));
+  const next=document.createElement("button"); next.type="button"; next.textContent="↓ Next flagged";
+  next.title="Alt+↓ (or N)"; next.addEventListener("click",()=>navFlagged(1));
+  const navKeys=document.createElement("span"); navKeys.className="muted"; navKeys.innerHTML="Keys: <kbd>Alt</kbd>+<kbd>↓</kbd>/<kbd>↑</kbd> or <kbd>N</kbd>/<kbd>P</kbd>";
+  filters.append(prev,next,navKeys);
+  verdictWrap.appendChild(filters);
+
+  // sections
+  if(data.sections && data.sections.length){
+    const sec=document.createElement("div"); sec.className="sections";
+    const h=document.createElement("h3"); h.textContent="Sections"; h.style.margin="14px 0 6px"; h.style.fontSize="15px";
+    sec.appendChild(h);
+    data.sections.forEach((s,i)=>{
+      const b=document.createElement("button"); b.type="button";
+      const left=document.createElement("span"); left.textContent=s.title;
+      const right=document.createElement("span"); right.className="muted";
+      right.textContent=pct1(s.flagged_fraction)+" flagged · "+s.words+" words";
+      b.append(left,right);
+      b.addEventListener("click",()=>jumpToHeading(i));
+      sec.appendChild(b);
+    });
+    verdictWrap.appendChild(sec);
+  }
+
+  resultsEl.appendChild(verdictWrap);
+
+  // pinned sentence panel
+  const pin=document.createElement("div"); pin.id="pinnedPanel"; pin.className="pinned-panel";
+  pin.innerHTML="<h3>Sentence details</h3>";
+  const pinBody=document.createElement("div"); pinBody.className="muted";
+  pinBody.textContent="Click a highlighted sentence to pin its scores here.";
+  pin.appendChild(pinBody); resultsEl.appendChild(pin);
+
+  // export
+  const ex=document.createElement("div"); ex.className="row exportrow";
+  const mdBtn=document.createElement("button"); mdBtn.type="button"; mdBtn.textContent="Export report (.md)";
+  mdBtn.addEventListener("click",()=>download("provenance-report.md", markdownReport(data), "text/markdown"));
+  const jsBtn=document.createElement("button"); jsBtn.type="button"; jsBtn.textContent="Export report (.json)";
+  jsBtn.addEventListener("click",()=>download("provenance-report.json", JSON.stringify(exportJson(data), null, 2), "application/json"));
+  ex.append(mdBtn, jsBtn); resultsEl.appendChild(ex);
+
+  // highlighted document — built only from text nodes and spans; segments
+  // are rendered in order (no offset arithmetic in JS / UTF-16 safe).
+  const doc=document.createElement("div"); doc.id="docView"; doc.setAttribute("aria-label","Full text with sentence highlighting");
+  data.segments.forEach(seg=>{
+    if(seg.kind==="heading"){
+      const h=document.createElement("span"); h.className="heading"; h.dataset.heading=seg.title;
+      h.textContent=seg.text; doc.appendChild(h);
+    } else if(seg.kind==="sentence"){
+      const s=document.createElement("span"); s.className="sent cat-"+seg.category;
+      s.style.setProperty("--a", strengthFor(seg.category, seg.p).toFixed(3));
+      s.tabIndex=0; s.setAttribute("role","button");
+      s.dataset.index=seg.sentence_index; s.dataset.category=seg.category;
+      const sent=data.sentences[seg.sentence_index];
+      s.setAttribute("aria-label", CAT[seg.category]+" sentence. Human "+pct(sent.p[0])+", AI "+pct(sent.p[1])+", AI-edited "+pct(sent.p[2])+".");
+      s.textContent=seg.text;
+      s.addEventListener("mouseenter",()=>showTooltip(s, seg, sent));
+      s.addEventListener("mouseleave",hideTooltip);
+      s.addEventListener("focus",()=>{ showTooltip(s, seg, sent); panelFor(seg, sent, false); });
+      s.addEventListener("blur",hideTooltip);
+      s.addEventListener("click",()=>pinSentence(seg.sentence_index));
+      s.addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); pinSentence(seg.sentence_index); }});
+      doc.appendChild(s);
+    } else {
+      doc.appendChild(document.createTextNode(seg.text));
+    }
+  });
+  resultsEl.appendChild(doc);
+  applyFilter();
+}
+
+function applyFilter(){
+  document.querySelectorAll("[data-filter]").forEach(b=>b.setAttribute("aria-pressed", b.dataset.filter===filter?"true":"false"));
+  document.querySelectorAll(".sent").forEach(el=>{
+    el.classList.toggle("dim", filter!=="all" && el.dataset.category!==filter);
+  });
+}
+function showTooltip(el, seg, sent){
+  tooltip.innerHTML="";
+  const b=document.createElement("b"); b.textContent=CAT[seg.category]; tooltip.appendChild(b);
+  tooltip.appendChild(document.createTextNode("Human "+pct1(sent.p[0])+" · AI "+pct1(sent.p[1])+" · AI-edited "+pct1(sent.p[2])));
+  const r=el.getBoundingClientRect();
+  tooltip.style.display="block";
+  tooltip.style.left=Math.min(innerWidth-310, Math.max(8, r.left))+"px";
+  tooltip.style.top=Math.max(8, r.top-78)+"px";
+}
+function hideTooltip(){ tooltip.style.display="none"; }
+function panelFor(seg, sent, pinned){
+  const panel=$("pinnedPanel"); if(!panel) return;
+  panel.innerHTML="";
+  const h=document.createElement("h3");
+  h.textContent=(pinned?"Pinned sentence":"Sentence")+" — "+CAT[seg.category]+" ("+"raw label: "+sent.label+")";
+  panel.appendChild(h);
+  panel.appendChild(probBars(sent.p));
+  const q=document.createElement("div"); q.className="muted"; q.style.marginTop="6px";
+  q.textContent="“"+sent.text.slice(0,280)+(sent.text.length>280?"…":"")+"”";
+  panel.appendChild(q);
+}
+function pinSentence(idx){
+  pinnedIndex=idx;
+  document.querySelectorAll(".sent").forEach(el=>el.classList.toggle("pinned", +el.dataset.index===idx && el.dataset.shown!=="x"));
+  document.querySelectorAll(".sent").forEach(el=>el.classList.toggle("pinned", +el.dataset.index===idx));
+  const sent=lastResult.sentences[idx];
+  panelFor({category:sent.category}, sent, true);
+}
+function flaggedIndices(){
+  const pool = filter==="all" ? lastResult.sentences.filter(s=>s.category==="ai"||s.category==="ai_edited")
+                             : lastResult.sentences.filter(s=>s.category===filter);
+  return pool.map(s=>s.index);
+}
+function navFlagged(dir){
+  if(!lastResult) return;
+  const idxs=flaggedIndices(); if(!idxs.length){ bannerMsg("No flagged sentences"+(filter!=="all"?" in this filter":"")+".", "info"); return; }
+  let pos = idxs.indexOf(currentFlagged);
+  pos = pos===-1 ? (dir>0?0:idxs.length-1) : (pos+dir+idxs.length)%idxs.length;
+  currentFlagged=idxs[pos];
+  const el=document.querySelector('.sent[data-index="'+currentFlagged+'"]');
+  if(el){ el.focus(); el.scrollIntoView({block:"center",behavior:"smooth"}); pinSentence(currentFlagged); }
+}
+function jumpToHeading(i){
+  const heads=document.querySelectorAll("#docView .heading"); const el=heads[i];
+  if(el){ el.scrollIntoView({block:"start",behavior:"smooth"}); }
+}
+
+/* ---------- export ---------- */
+function exportJson(data){
+  return {tool:"Provenance Lens (local)", exported_at:new Date().toISOString(),
+    verdict:data.verdict, overall_category:data.overall_category, probs:data.probs,
+    words:data.words, share_of_text:data.share, flagged_fraction:data.flagged_fraction,
+    mismatch_note:data.mismatch, sections:data.sections,
+    sentences:data.sentences.map(s=>({start:s.start,end:s.end,text:s.text,label:s.label,
+      category:s.category,words:s.words,p:{human:s.p[0],ai:s.p[1],ai_edited:s.p[2]}}))};
+}
+function markdownReport(data){
+  const lines=[];
+  lines.push("# Provenance Lens report","");
+  lines.push("Exported: "+new Date().toISOString(),"",
+    "- Overall verdict: **"+(CAT[data.overall_category]||data.verdict)+"** (raw label: "+data.verdict+")",
+    "- Probabilities (document model): Human "+pct1(data.probs.human)+", AI "+pct1(data.probs.ai)+", AI-edited "+pct1(data.probs.ai_edited),
+    "- Words: "+data.words+"",
+    "- Share of text by sentence category: "+["ai","ai_edited","human","uncertain"].map(c=>CAT[c]+" "+pct1(data.share[c].fraction)).join(", ")+" (share of text, not a probability of AI authorship)","");
+  if(data.mismatch) lines.push("> "+data.mismatch,"");
+  if(data.sections && data.sections.length){
+    lines.push("## Sections","");
+    data.sections.forEach(s=>lines.push("- "+s.title+": "+pct1(s.flagged_fraction)+" flagged ("+s.flagged_words+"/"+s.words+" words)"));
+    lines.push("");
+  }
+  lines.push("## Sentences (every sentence, in order)","");
+  data.sentences.forEach((s,i)=>{
+    lines.push((i+1)+". **"+CAT[s.category]+"** (raw label: "+s.label+") — Human "+pct1(s.p[0])+", AI "+pct1(s.p[1])+", AI-edited "+pct1(s.p[2]));
+    lines.push("   "+s.text.replace(/\n/g," "),"");
+  });
+  lines.push("## Notes","");
+  lines.push("Detectors make mistakes, especially on formal academic writing. Single-sentence results are less certain than the overall result. This is not proof of who wrote a text. “Uncertain” means the model labelled the sentence human but with under 50% human probability.","");
+  return lines.join("\n");
+}
+function download(name, content, type){
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([content],{type}));
+  a.download=name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+}
+
+updateWordCount(); showEmpty();
+pollStatus(); setInterval(pollStatus, 700);
+</script>
+</body>
+</html>
