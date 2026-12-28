@@ -11,6 +11,10 @@ import socket
 for port in range(8765, 8785):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
+        # SO_REUSEADDR: a recently-closed previous run leaves 8765 in
+        # TIME_WAIT; without this the picker wrongly skips to 8766 and
+        # existing tabs/bookmarks for 8765 break.
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind(("127.0.0.1", port)); s.close(); print(port); break
     except OSError:
         s.close()
