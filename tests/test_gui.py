@@ -165,6 +165,17 @@ def test_api_behaviour():
     body = r.json()
     assert body["status"] == "ok"
     assert "".join(s["text"] for s in body["segments"]) == text
+    # v1 API for LLM/programmatic clients
+    r = client.get("/api/v1/health"); assert r.status_code == 200 and "ready" in r.json()
+    r = client.get("/api/v1/openapi.json"); assert r.status_code == 200 and "/api/v1/detect" in r.json()["paths"]
+    r = client.post("/api/v1/detect", json={"text": text})
+    assert r.status_code == 200 and r.json()["status"] == "ok" and r.json()["verdict"] == "human"
+    assert r.json()["sentences"][0]["probs"]["human"] > 0.5
+    r = client.post("/api/v1/detect", json={"texts": [text, "too short"]})
+    assert r.json()["results"][0]["status"] == "ok" and r.json()["results"][1]["status"] == "too_short"
+    assert r.json()["results"][1]["reliable"] is False
+    assert client.post("/api/v1/detect", json={}).status_code == 400
+    assert client.post("/api/v1/detect", json={"text": text, "texts": [text]}).status_code == 400
     # script text is data, never markup: served page builds DOM via textContent;
     # the API returns it as a plain JSON string
     script_text = "<script>alert(1)</script> " + ("word " * 60)

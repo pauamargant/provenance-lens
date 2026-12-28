@@ -69,6 +69,31 @@ Extra packages were added to the existing venv only
 (`uv pip install --python ~/mesmer/venv/bin/python fastapi uvicorn python-multipart PyMuPDF python-docx pytest httpx`);
 MLX/mlx-lm versions, the model and thresholds are unchanged.
 
+## API for LLM / programmatic clients
+
+Base URL (while the app is running): `http://127.0.0.1:8765`
+(the port printed by `start.sh` if 8765 was busy).
+
+- `GET /api/v1/openapi.json` — OpenAPI spec; **give this URL to an LLM** with
+  API access and it can call the endpoint itself.
+- `GET /api/v1/health` — `{"ready": bool, "busy": bool, "error": ...}`
+- `POST /api/v1/detect` — one text or a batch:
+
+```bash
+curl -s http://127.0.0.1:8765/api/v1/detect -H 'Content-Type: application/json' \
+  -d '{"text": "<at least 50 words of English text>"}'
+# batch: {"texts": ["...", "..."]}  (max 20, scored sequentially in order)
+```
+
+Response per text: `verdict` (`human|ai|ai_edited`), `category` (same plus
+`uncertain`), `probs` `{human, ai, ai_edited}`, `words`, `flagged_fraction`,
+`share_of_text` (per-category word share — not an authorship probability),
+`mismatch_note`, and `sentences[]` each with `text`, raw `label`, `category`,
+`p` and `probs`. Texts under 50 words return
+`{"status": "too_short", "reliable": false, ...}` with no verdict.
+Requests run one at a time on the single inference thread (a 2,700-word text
+takes ~12s; allow generous client timeouts). Host/Origin guards apply.
+
 ## Tests
 
 ```bash

@@ -177,6 +177,21 @@ class AnalyzeRequest(BaseModel):
     text: str
 
 
+def _score(text):
+    """Run one analyze() on the inference thread; returns the raw result."""
+    w = get_worker()
+    if w.error:
+        raise HTTPException(status_code=503, detail=f"The detector failed to start: {w.error}")
+    if not w.ready:
+        raise HTTPException(status_code=503, detail="The detector is still loading; try again in a moment.")
+    fut = Future()
+    w.jobs.put((text, fut))
+    try:
+        return fut.result()
+    except Exception:
+        raise HTTPException(status_code=500, detail="Analysis failed. The detector reported an internal error; no text was saved.")
+
+
 @app.post("/api/analyze")
 def analyze(req: AnalyzeRequest):
     text = req.text
@@ -187,20 +202,85 @@ def analyze(req: AnalyzeRequest):
     words = len(text.split())
     if words < MIN_WORDS:
         return {"status": "too_short", "words": words, "min_words": MIN_WORDS}
+    return build_result(text, _score(text))
+
+
+# ---------------------------------------------------------------------------
+# v1 API for programmatic / LLM clients. Hand this to an LLM:
+#   GET  http://127.0.0.1:8765/api/v1/openapi.json   (full spec)
+#   POST http://127.0.0.1:8765/api/v1/detect         {"text": "..."}
+#        or {"texts": ["...", "..."]} for a batch (max 20, scored in order)
+# Responses per text: verdict + category + probs when >= 50 words, else
+# {"status": "too_short", "reliable": false, ...} with no verdict.
+def _detect_one(text):
+    if not isinstance(text, str) or not text.strip():
+        return {"status": "error", "reliable": False, "error": "empty text"}
+    words = len(text.split())
+    if words < MIN_WORDS:
+        return {"status": "too_short", "reliable": False, "words": words,
+                "min_words": MIN_WORDS,
+                "error": f"too short to judge reliably (need >= {MIN_WORDS} words)"}
+    if len(text) > MAX_TEXT_CHARS:
+        return {"status": "error", "reliable": False, "words": words,
+                "error": "text too long for one check; please split it"}
+    result = build_result(text, _score(text))
+    return {
+        "status": "ok",
+        "reliable": True,
+        "verdict": result["verdict"],               # human | ai | ai_edited
+        "category": result["overall_category"],     # + uncertain (p_human<0.5)
+        "probs": result["probs"],                   # {human, ai, ai_edited}
+        "words": result["words"],
+        "flagged_fraction": result["flagged_fraction"],
+        "share_of_text": result["share"],          # words share per category
+        "mismatch_note": result["mismatch"],        # verdict vs sentences differ
+        "sentences": [
+            {"text": s["text"], "label": s["label"], "category": s["category"],
+             "p": s["p"],
+             "probs": {"human": s["p"][0], "ai": s["p"][1], "ai_edited": s["p"][2]}}
+            for s in result["sentences"]
+        ],
+    }
+
+
+class DetectRequest(BaseModel):
+    text: str | None = None
+    texts: list[str] | None = None
+
+
+@app.get("/api/v1/health")
+def v1_health():
+    """Detector readiness for API clients."""
     w = get_worker()
-    if w.error:
-        raise HTTPException(status_code=503, detail=f"The detector failed to start: {w.error}")
-    if not w.ready:
-        # start() -> queue; caller waits, but tell the truth if it takes long
-        # (the UI polls /api/status and disables Check until ready)
-        raise HTTPException(status_code=503, detail="The detector is still loading; try again in a moment.")
-    fut = Future()
-    w.jobs.put((text, fut))
-    try:
-        raw = fut.result()
-    except Exception:
-        raise HTTPException(status_code=500, detail="Analysis failed. The detector reported an internal error; no text was saved.")
-    return build_result(text, raw)
+    return {"ready": w.ready, "busy": w.busy, "error": w.error}
+
+
+@app.get("/api/v1/openapi.json")
+def v1_openapi():
+    """OpenAPI spec for this v1 API (give this URL to an LLM client)."""
+    return app.openapi()
+
+
+@app.post("/api/v1/detect")
+def v1_detect(req: DetectRequest):
+    """Detect whether text reads as AI-written, AI-edited, or human.
+
+    Body: {"text": "..."} for one text, or {"texts": ["...", ...]} (max 20)
+    for a batch, scored sequentially in order. English only; unreliable
+    below 50 words (those return status "too_short" with no verdict).
+    'category' adds "uncertain" (raw human label, human probability < 0.5);
+    sentence 'category' uses the same rule. 'share_of_text' is the share of
+    words in sentences of each category, NOT a probability of AI authorship.
+    """
+    if (req.text is None) == (req.texts is None):
+        raise HTTPException(status_code=400, detail="Send exactly one of 'text' or 'texts'.")
+    if req.texts is not None:
+        if not req.texts:
+            raise HTTPException(status_code=400, detail="'texts' must not be empty.")
+        if len(req.texts) > 20:
+            raise HTTPException(status_code=400, detail="Batch limit is 20 texts per request.")
+        return {"results": [_detect_one(t) for t in req.texts]}
+    return _detect_one(req.text)
 
 
 @app.post("/api/extract")
